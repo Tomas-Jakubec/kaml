@@ -245,6 +245,88 @@ internal class YamlOutput(
             AmbiguousQuoteStyle.SingleQuoted -> ScalarStyle.SINGLE_QUOTED
         }
 
+    internal fun encodeYamlNode(node: YamlNode, tag: String? = null) {
+        when (node) {
+            is YamlScalar -> encodeYamlScalar(node, tag)
+            is YamlNull -> encodeYamlNull(tag)
+            is YamlList -> encodeYamlList(node, tag)
+            is YamlMap -> encodeYamlMap(node, tag)
+            is YamlTaggedNode -> encodeYamlTaggedNode(node)
+        }
+    }
+
+    internal fun encodeYamlMap(yamlMap: YamlMap, tag: String? = null) {
+        val implicit = tag == null
+        emitter.emit(MappingStartEvent(null, tag, implicit, FlowStyle.BLOCK))
+        for ((key, value) in yamlMap.entries) {
+            encodeYamlScalar(key)
+            encodeYamlNode(value)
+        }
+        emitter.emit(MappingEndEvent())
+    }
+
+    internal fun encodeYamlList(yamlList: YamlList, tag: String? = null) {
+        val implicit = tag == null
+        emitter.emit(SequenceStartEvent(null, tag, implicit, configuration.sequenceStyle.flowStyle))
+        for (item in yamlList.items) {
+            encodeYamlNode(item)
+        }
+        emitter.emit(SequenceEndEvent())
+    }
+
+    internal fun encodeYamlScalar(value: YamlScalar, tag: String? = null) {
+        if (value.scalarStyle != null) {
+            // Preserve the original scalar style
+            val implicit = if (tag != null) ALL_EXPLICIT else ALL_IMPLICIT
+            emitter.emit(ScalarEvent(null, tag, implicit, value.content, value.scalarStyle.toScalarStyle()))
+        } else {
+            // No style specified - detect type and encode appropriately
+            if (tag != null) {
+                val implicit = ALL_EXPLICIT
+                val style = determineScalarStyle(value.content)
+                emitter.emit(ScalarEvent(null, tag, implicit, value.content, style))
+            } else {
+                // Encode as typed value if possible, otherwise as string
+                value.toBooleanOrNull()?.also {
+                    encodeBoolean(it)
+                    return
+                }
+                value.toLongOrNull()?.also {
+                    encodeLong(it)
+                    return
+                }
+                value.toDoubleOrNull()?.also {
+                    encodeDouble(it)
+                    return
+                }
+                value.toCharOrNull()?.also {
+                    encodeChar(it)
+                    return
+                }
+                encodeString(value.content)
+            }
+        }
+    }
+
+    internal fun encodeYamlTaggedNode(value: YamlTaggedNode) {
+        encodeYamlNode(value.innerNode, value.tag)
+    }
+
+    internal fun encodeYamlNull(tag: String? = null) {
+        val implicit = if (tag != null) ALL_EXPLICIT else ALL_IMPLICIT
+        emitter.emit(ScalarEvent(null, tag, implicit, "null", ScalarStyle.PLAIN))
+    }
+
+    private fun determineScalarStyle(value: String): ScalarStyle {
+        val singleLineScalarStyle = forcedSingleLineScalarStyle?.scalarStyle ?: configuration.singleLineStringStyle.scalarStyle
+        val multiLineScalarStyle = forcedMultiLineScalarStyle?.scalarStyle ?: configuration.multiLineStringStyle.scalarStyle
+        return when {
+            value.contains('\n') -> multiLineScalarStyle
+            configuration.singleLineStringStyle == SingleLineStringStyle.PlainExceptAmbiguous && value.isAmbiguous() -> configuration.ambiguousQuoteStyle.scalarStyle
+            else -> singleLineScalarStyle
+        }
+    }
+
     companion object {
         private val ALL_IMPLICIT = ImplicitTuple(true, true)
         private val ALL_EXPLICIT = ImplicitTuple(false, false)

@@ -20,6 +20,11 @@
 
 package com.charleskorn.kaml
 
+import com.charleskorn.kaml.helpers.doubleQuoted
+import com.charleskorn.kaml.helpers.folded
+import com.charleskorn.kaml.helpers.literal
+import com.charleskorn.kaml.helpers.plain
+import com.charleskorn.kaml.helpers.singleQuoted
 import io.kotest.assertions.asClue
 import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.assertions.throwables.shouldThrow
@@ -29,24 +34,24 @@ import io.kotest.matchers.shouldBe
 class YamlNodeReaderTest : DescribeSpec({
     describe("a YAML node reader") {
         mapOf(
-            "hello" to "hello",
-            "12" to "12",
-            """"hello"""" to "hello",
-            "'hello'" to "hello",
-            "'he''llo'" to "he'llo",
-            """"hello\""""" to """hello"""",
-            """"\"hello"""" to """"hello""",
-            """"he\"llo"""" to """he"llo""",
-            """"he\"\"llo"""" to """he""llo""",
-            """"hello\n"""" to "hello\n",
+            "hello" to "hello".plain(),
+            "12" to "12".plain(),
+            """"hello"""" to "hello".doubleQuoted(),
+            "'hello'" to "hello".singleQuoted(),
+            "'he''llo'" to "he'llo".singleQuoted(),
+            """"hello\""""" to """hello"""".doubleQuoted(),
+            """"\"hello"""" to """"hello""".doubleQuoted(),
+            """"he\"llo"""" to """he"llo""".doubleQuoted(),
+            """"he\"\"llo"""" to """he""llo""".doubleQuoted(),
+            """"hello\n"""" to "hello\n".doubleQuoted(),
             // Sample from http://yaml.org/spec/1.2/spec.html#escaping/in%20double-quoted%20scalars/
-            """"Fun with \\ \" \a \b \e \f \n \r \t \v \0 \  \_ \N \x41 \u0041 \U00000041"""" to "Fun with \u005C \u0022 \u0007 \u0008 \u001B \u000C \u000A \u000D \u0009 \u000B \u0000 \u0020 \u00A0 \u0085 A A A",
-            "''" to "",
-            """""""" to "",
-            "'null'" to "null",
-            """"null"""" to "null",
-            "'~'" to "~",
-            """"~"""" to "~",
+            """"Fun with \\ \" \a \b \e \f \n \r \t \v \0 \  \_ \N \x41 \u0041 \U00000041"""" to "Fun with \u005C \u0022 \u0007 \u0008 \u001B \u000C \u000A \u000D \u0009 \u000B \u0000 \u0020 \u00A0 \u0085 A A A".doubleQuoted(),
+            "''" to "".singleQuoted(),
+            """""""" to "".doubleQuoted(),
+            "'null'" to "null".singleQuoted(),
+            """"null"""" to "null".doubleQuoted(),
+            "'~'" to "~".singleQuoted(),
+            """"~"""" to "~".doubleQuoted(),
         ).forEach { (input, expectedResult) ->
             context("given the string '$input'") {
                 describe("parsing that input") {
@@ -54,7 +59,7 @@ class YamlNodeReaderTest : DescribeSpec({
                     val result = YamlNodeReader(parser).read()
 
                     it("returns the expected scalar value") {
-                        result shouldBe YamlScalar(expectedResult, YamlPath.root)
+                        result shouldBe YamlScalar(expectedResult.content, YamlPath.root, expectedResult.style)
                     }
                 }
             }
@@ -62,123 +67,184 @@ class YamlNodeReaderTest : DescribeSpec({
 
         // https://yaml.org/spec/1.2/spec.html#id2793979 is useful reference here, as is
         // https://yaml-multiline.info/
-        mapOf(
-            """
+        listOf(
+            Triple(
+                """
                 |thing: |
                 |  line 1
                 |  line 2
                 |
-            """.trimMargin() to "line 1\nline 2\n",
-            """
+                """.trimMargin(),
+                "line 1\nline 2\n".literal(),
+                "literal block scalar",
+            ),
+            Triple(
+                """
                 |thing: >
                 |  some
                 |  text
                 |
-            """.trimMargin() to "some text\n",
+                """.trimMargin(),
+                "some text\n".folded(),
+                "folded block scalar",
+            ),
 
             // Preserve consecutive blank lines when literal
-            """
+            Triple(
+                """
                 |thing: |
                 |  some
                 |
                 |  text
                 |
-            """.trimMargin() to "some\n\ntext\n",
+                """.trimMargin(),
+                "some\n\ntext\n".literal(),
+                "literal with blank lines",
+            ),
 
             // Don't preserve consecutive blank lines when folded
-            """
+            Triple(
+                """
                 |thing: >
                 |  some
                 |
                 |  text
                 |
-            """.trimMargin() to "some\ntext\n",
+                """.trimMargin(),
+                "some\ntext\n".folded(),
+                "folded without blank lines",
+            ),
 
             // No chomping indicator - default behaviour is to clip, so retain trailing new line but not blank lines
-            """
+            Triple(
+                """
                 |thing: |
                 |  line 1
                 |  line 2
                 |
                 |
-            """.trimMargin() to "line 1\nline 2\n",
-            """
+                """.trimMargin(),
+                "line 1\nline 2\n".literal(),
+                "literal clip",
+            ),
+            Triple(
+                """
                 |thing: >
                 |  some
                 |  text
                 |
                 |
-            """.trimMargin() to "some text\n",
+                """.trimMargin(),
+                "some text\n".folded(),
+                "folded clip",
+            ),
 
             // Indentation indicator
-            """
+            Triple(
+                """
                 |thing: |1
                 |  line 1
                 |  line 2
                 |
-            """.trimMargin() to " line 1\n line 2\n",
-            """
+                """.trimMargin(),
+                " line 1\n line 2\n".literal(),
+                "literal with indentation",
+            ),
+            Triple(
+                """
                 |thing: >1
                 |  some
                 |  text
                 | here
                 | there
                 |
-            """.trimMargin() to " some\n text\nhere there\n",
+                """.trimMargin(),
+                " some\n text\nhere there\n".folded(),
+                "folded with indentation",
+            ),
 
             // 'Strip' chomping indicator - remove all trailing new lines
-            """
+            Triple(
+                """
                 |thing: |-
                 |  line 1
                 |  line 2
                 |
-            """.trimMargin() to "line 1\nline 2",
-            """
+                """.trimMargin(),
+                "line 1\nline 2".literal(),
+                "literal strip",
+            ),
+            Triple(
+                """
                 |thing: >-
                 |  some
                 |  text
                 |
-            """.trimMargin() to "some text",
+                """.trimMargin(),
+                "some text".folded(),
+                "folded strip",
+            ),
 
             // 'Keep' chomping indicator - keep all trailing new lines
-            """
+            Triple(
+                """
                 |thing: |+
                 |  line 1
                 |  line 2
                 |
                 |
-            """.trimMargin() to "line 1\nline 2\n\n",
-            """
+                """.trimMargin(),
+                "line 1\nline 2\n\n".literal(),
+                "literal keep",
+            ),
+            Triple(
+                """
                 |thing: >+
                 |  some
                 |  text
                 |
                 |
-            """.trimMargin() to "some text\n\n",
+                """.trimMargin(),
+                "some text\n\n".folded(),
+                "folded keep",
+            ),
 
             // Chomping indicator with indentation indicator
-            """
+            Triple(
+                """
                 |thing: |-1
                 |  line 1
                 |  line 2
                 |
-            """.trimMargin() to " line 1\n line 2",
-            """
+                """.trimMargin(),
+                " line 1\n line 2".literal(),
+                "literal strip with indent",
+            ),
+            Triple(
+                """
                 |thing: >-1
                 |  some
                 |  text
                 | here
                 | there
                 |
-            """.trimMargin() to " some\n text\nhere there",
-            """
+                """.trimMargin(),
+                " some\n text\nhere there".folded(),
+                "folded strip with indent",
+            ),
+            Triple(
+                """
                 |thing: |+1
                 |  line 1
                 |  line 2
                 |
                 |
-            """.trimMargin() to " line 1\n line 2\n\n",
-            """
+                """.trimMargin(),
+                " line 1\n line 2\n\n".literal(),
+                "literal keep with indent",
+            ),
+            Triple(
+                """
                 |thing: >+1
                 |  some
                 |  text
@@ -186,8 +252,11 @@ class YamlNodeReaderTest : DescribeSpec({
                 | there
                 |
                 |
-            """.trimMargin() to " some\n text\nhere there\n\n",
-        ).forEach { (input, text) ->
+                """.trimMargin(),
+                " some\n text\nhere there\n\n".folded(),
+                "folded keep with indent",
+            ),
+        ).forEach { (input, expected, _) ->
             context("given the block scalar '${input.replace("\n", "\\n")}'") {
                 describe("parsing that input") {
                     val parser = YamlParser(input)
@@ -200,7 +269,7 @@ class YamlNodeReaderTest : DescribeSpec({
                         result shouldBe
                             YamlMap(
                                 mapOf(
-                                    YamlScalar("thing", keyPath) to YamlScalar(text, valuePath),
+                                    YamlScalar("thing", keyPath, YamlNodeScalarStyle.PLAIN) to YamlScalar(expected.content, valuePath, expected.style),
                                 ),
                                 YamlPath.root,
                             )
@@ -291,11 +360,11 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlList(
                             listOf(
-                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 3))),
-                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(2, 3))),
-                                YamlScalar("thing3", YamlPath.root.withListEntry(2, Location(3, 3))),
-                                YamlScalar("thing4", YamlPath.root.withListEntry(3, Location(4, 3))),
-                                YamlScalar("thing\"5", YamlPath.root.withListEntry(4, Location(5, 3))),
+                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(2, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing3", YamlPath.root.withListEntry(2, Location(3, 3)), YamlNodeScalarStyle.DOUBLE_QUOTED),
+                                YamlScalar("thing4", YamlPath.root.withListEntry(3, Location(4, 3)), YamlNodeScalarStyle.SINGLE_QUOTED),
+                                YamlScalar("thing\"5", YamlPath.root.withListEntry(4, Location(5, 3)), YamlNodeScalarStyle.DOUBLE_QUOTED),
                             ),
                             YamlPath.root,
                         )
@@ -318,9 +387,9 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlList(
                             listOf(
-                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 3))),
-                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(2, 3))),
-                                YamlScalar("thing1", YamlPath.root.withListEntry(2, Location(3, 3)).withAliasReference("thing", Location(3, 3)).withAliasDefinition("thing", Location(1, 3))),
+                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(2, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing1", YamlPath.root.withListEntry(2, Location(3, 3)).withAliasReference("thing", Location(3, 3)).withAliasDefinition("thing", Location(1, 3)), YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
@@ -345,11 +414,11 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlList(
                             listOf(
-                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 3))),
-                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(2, 3))),
-                                YamlScalar("thing1", YamlPath.root.withListEntry(2, Location(3, 3)).withAliasReference("thing", Location(3, 3)).withAliasDefinition("thing", Location(1, 3))),
-                                YamlScalar("thing3", YamlPath.root.withListEntry(3, Location(4, 3))),
-                                YamlScalar("thing3", YamlPath.root.withListEntry(4, Location(5, 3)).withAliasReference("thing", Location(5, 3)).withAliasDefinition("thing", Location(4, 3))),
+                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(2, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing1", YamlPath.root.withListEntry(2, Location(3, 3)).withAliasReference("thing", Location(3, 3)).withAliasDefinition("thing", Location(1, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing3", YamlPath.root.withListEntry(3, Location(4, 3)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing3", YamlPath.root.withListEntry(4, Location(5, 3)).withAliasReference("thing", Location(5, 3)).withAliasDefinition("thing", Location(4, 3)), YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
@@ -406,11 +475,11 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlList(
                             listOf(
-                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 2))),
-                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(1, 10))),
-                                YamlScalar("thing3", YamlPath.root.withListEntry(2, Location(1, 18))),
-                                YamlScalar("thing4", YamlPath.root.withListEntry(3, Location(1, 28))),
-                                YamlScalar("thing\"5", YamlPath.root.withListEntry(4, Location(1, 38))),
+                                YamlScalar("thing1", YamlPath.root.withListEntry(0, Location(1, 2)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing2", YamlPath.root.withListEntry(1, Location(1, 10)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("thing3", YamlPath.root.withListEntry(2, Location(1, 18)), YamlNodeScalarStyle.DOUBLE_QUOTED),
+                                YamlScalar("thing4", YamlPath.root.withListEntry(3, Location(1, 28)), YamlNodeScalarStyle.SINGLE_QUOTED),
+                                YamlScalar("thing\"5", YamlPath.root.withListEntry(4, Location(1, 38)), YamlNodeScalarStyle.DOUBLE_QUOTED),
                             ),
                             YamlPath.root,
                         )
@@ -495,15 +564,15 @@ class YamlNodeReaderTest : DescribeSpec({
                             listOf(
                                 YamlList(
                                     listOf(
-                                        YamlScalar("thing1", firstListPath.withListEntry(0, Location(1, 4))),
-                                        YamlScalar("thing2", firstListPath.withListEntry(1, Location(1, 12))),
+                                        YamlScalar("thing1", firstListPath.withListEntry(0, Location(1, 4)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("thing2", firstListPath.withListEntry(1, Location(1, 12)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     firstListPath,
                                 ),
                                 YamlList(
                                     listOf(
-                                        YamlScalar("thing3", secondListPath.withListEntry(0, Location(3, 7))),
-                                        YamlScalar("thing4", secondListPath.withListEntry(1, Location(4, 7))),
+                                        YamlScalar("thing3", secondListPath.withListEntry(0, Location(3, 7)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("thing4", secondListPath.withListEntry(1, Location(4, 7)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     secondListPath,
                                 ),
@@ -576,7 +645,7 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key", keyPath) to YamlScalar("value", valuePath),
+                                YamlScalar("key", keyPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("value", valuePath, YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
@@ -597,7 +666,7 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key", keyPath) to YamlNull(valuePath),
+                                YamlScalar("key", keyPath, YamlNodeScalarStyle.PLAIN) to YamlNull(valuePath),
                             ),
                             YamlPath.root,
                         )
@@ -623,8 +692,8 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key1", key1Path) to YamlScalar("value1", value1Path),
-                                YamlScalar("key2", key2Path) to YamlScalar("value2", value2Path),
+                                YamlScalar("key1", key1Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value1", value1Path, YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("key2", key2Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value2", value2Path, YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
@@ -650,8 +719,8 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key1", key1Path) to YamlScalar("value1", value1Path),
-                                YamlScalar("key2", key2Path) to YamlNull(value2Path),
+                                YamlScalar("key1", key1Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value1", value1Path, YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("key2", key2Path, YamlNodeScalarStyle.PLAIN) to YamlNull(value2Path),
                             ),
                             YamlPath.root,
                         )
@@ -677,8 +746,8 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key1", key1Path) to YamlScalar("value1", value1Path),
-                                YamlScalar("key2", key2Path) to YamlScalar("value1", value2Path),
+                                YamlScalar("key1", key1Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value1", value1Path, YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("key2", key2Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value1", value2Path, YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
@@ -718,30 +787,30 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key1", key1Path) to YamlScalar("value1", key1Path.withMapElementValue(Location(1, 7))),
-                                YamlScalar("key2", key2Path) to YamlScalar("value2", key2Path.withMapElementValue(Location(2, 7))),
-                                YamlScalar("key3", key3Path) to YamlList(
+                                YamlScalar("key1", key1Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value1", key1Path.withMapElementValue(Location(1, 7)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("key2", key2Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value2", key2Path.withMapElementValue(Location(2, 7)), YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("key3", key3Path, YamlNodeScalarStyle.PLAIN) to YamlList(
                                     listOf(
-                                        YamlScalar("listitem1", value3Path.withListEntry(0, Location(4, 5))),
-                                        YamlScalar("listitem2", value3Path.withListEntry(1, Location(5, 5))),
+                                        YamlScalar("listitem1", value3Path.withListEntry(0, Location(4, 5)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("listitem2", value3Path.withListEntry(1, Location(5, 5)), YamlNodeScalarStyle.PLAIN),
                                         YamlMap(
                                             mapOf(
-                                                YamlScalar("thing", thingPath) to YamlScalar("value", thingPath.withMapElementValue(Location(6, 12))),
+                                                YamlScalar("thing", thingPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("value", thingPath.withMapElementValue(Location(6, 12)), YamlNodeScalarStyle.PLAIN),
                                             ),
                                             value3Path.withListEntry(2, Location(6, 5)),
                                         ),
                                     ),
                                     value3Path,
                                 ),
-                                YamlScalar("key4", key4Path) to YamlList(
+                                YamlScalar("key4", key4Path, YamlNodeScalarStyle.PLAIN) to YamlList(
                                     listOf(
-                                        YamlScalar("something", value4Path.withListEntry(0, Location(7, 8))),
+                                        YamlScalar("something", value4Path.withListEntry(0, Location(7, 8)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     value4Path,
                                 ),
-                                YamlScalar("key5", key5Path) to YamlMap(
+                                YamlScalar("key5", key5Path, YamlNodeScalarStyle.PLAIN) to YamlMap(
                                     mapOf(
-                                        YamlScalar("inner", innerPath) to YamlScalar("othervalue", innerPath.withMapElementValue(Location(9, 10))),
+                                        YamlScalar("inner", innerPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("othervalue", innerPath.withMapElementValue(Location(9, 10)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     value5Path,
                                 ),
@@ -974,7 +1043,7 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key", keyPath) to YamlScalar("value", valuePath),
+                                YamlScalar("key", keyPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("value", valuePath, YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
@@ -1028,8 +1097,8 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("key1", key1Path) to YamlScalar("value1", value1Path),
-                                YamlScalar("key2", key2Path) to YamlScalar("value2", value2Path),
+                                YamlScalar("key1", key1Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value1", value1Path, YamlNodeScalarStyle.PLAIN),
+                                YamlScalar("key2", key2Path, YamlNodeScalarStyle.PLAIN) to YamlScalar("value2", value2Path, YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
@@ -1049,7 +1118,7 @@ class YamlNodeReaderTest : DescribeSpec({
 
                 it("returns that scalar, ignoring the comment") {
                     // FIXME: ideally we'd return a path with the location (2, 1)
-                    result shouldBe YamlScalar("somevalue", YamlPath.root)
+                    result shouldBe YamlScalar("somevalue", YamlPath.root, YamlNodeScalarStyle.PLAIN)
                 }
             }
         }
@@ -1066,7 +1135,7 @@ class YamlNodeReaderTest : DescribeSpec({
 
                 it("returns that scalar, ignoring the comment") {
                     result shouldBe
-                        YamlScalar("somevalue", YamlPath.root)
+                        YamlScalar("somevalue", YamlPath.root, YamlNodeScalarStyle.PLAIN)
                 }
             }
         }
@@ -1085,7 +1154,7 @@ class YamlNodeReaderTest : DescribeSpec({
 
                 it("returns that scalar, ignoring the comments") {
                     // FIXME: ideally we'd return a path with the location (3, 1)
-                    result shouldBe YamlScalar("somevalue", YamlPath.root)
+                    result shouldBe YamlScalar("somevalue", YamlPath.root, YamlNodeScalarStyle.PLAIN)
                 }
             }
         }
@@ -1101,14 +1170,14 @@ class YamlNodeReaderTest : DescribeSpec({
 
                 it("returns that scalar, ignoring the comment") {
                     result shouldBe
-                        YamlScalar("somevalue", YamlPath.root)
+                        YamlScalar("somevalue", YamlPath.root, YamlNodeScalarStyle.PLAIN)
                 }
             }
         }
 
         mapOf(
             "!thing" to YamlTaggedNode("!thing", YamlNull(YamlPath.root)),
-            "!!str 'some string'" to YamlTaggedNode("tag:yaml.org,2002:str", YamlScalar("some string", YamlPath.root)),
+            "!!str 'some string'" to YamlTaggedNode("tag:yaml.org,2002:str", YamlScalar("some string", YamlPath.root, YamlNodeScalarStyle.SINGLE_QUOTED)),
         ).forEach { (input, featureName) ->
             context("given the input '$input' which contains a tagged node") {
                 describe("parsing that input") {
@@ -1189,17 +1258,17 @@ class YamlNodeReaderTest : DescribeSpec({
                             listOf(
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", firstXPath) to YamlScalar("1", firstXPath.withMapElementValue(Location(1, 16))),
-                                        YamlScalar("y", firstYPath) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 22))),
+                                        YamlScalar("x", firstXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("1", firstXPath.withMapElementValue(Location(1, 16)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", firstYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 22)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     firstItemPath,
                                 ),
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", secondXPath) to YamlScalar("1", secondXPath.withMapElementValue(Location(1, 16))),
-                                        YamlScalar("y", secondYPath) to YamlScalar("2", secondYPath.withMapElementValue(Location(1, 22))),
-                                        YamlScalar("r", rPath) to YamlScalar("10", rPath.withMapElementValue(Location(4, 6))),
-                                        YamlScalar("label", labelPath) to YamlScalar("center/big", labelPath.withMapElementValue(Location(5, 10))),
+                                        YamlScalar("x", secondXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("1", secondXPath.withMapElementValue(Location(1, 16)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", secondYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", secondYPath.withMapElementValue(Location(1, 22)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("r", rPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("10", rPath.withMapElementValue(Location(4, 6)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("label", labelPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("center/big", labelPath.withMapElementValue(Location(5, 10)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     secondItemPath,
                                 ),
@@ -1238,16 +1307,16 @@ class YamlNodeReaderTest : DescribeSpec({
                             listOf(
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", firstXPath) to YamlScalar("1", firstXPath.withMapElementValue(Location(1, 16))),
-                                        YamlScalar("y", firstYPath) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 22))),
+                                        YamlScalar("x", firstXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("1", firstXPath.withMapElementValue(Location(1, 16)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", firstYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 22)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     firstItemPath,
                                 ),
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", secondXPath) to YamlScalar("10", secondXPath.withMapElementValue(Location(4, 6))),
-                                        YamlScalar("y", secondYPath) to YamlScalar("2", secondYPath.withMapElementValue(Location(1, 22))),
-                                        YamlScalar("label", labelPath) to YamlScalar("center/big", labelPath.withMapElementValue(Location(5, 10))),
+                                        YamlScalar("x", secondXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("10", secondXPath.withMapElementValue(Location(4, 6)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", secondYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", secondYPath.withMapElementValue(Location(1, 22)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("label", labelPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("center/big", labelPath.withMapElementValue(Location(5, 10)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     secondItemPath,
                                 ),
@@ -1340,23 +1409,23 @@ class YamlNodeReaderTest : DescribeSpec({
                             listOf(
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", firstXPath) to YamlScalar("1", firstXPath.withMapElementValue(Location(1, 16))),
-                                        YamlScalar("y", firstYPath) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 22))),
+                                        YamlScalar("x", firstXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("1", firstXPath.withMapElementValue(Location(1, 16)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", firstYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 22)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     firstItemPath,
                                 ),
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("r", secondRPath) to YamlScalar("10", secondRPath.withMapElementValue(Location(2, 16))),
+                                        YamlScalar("r", secondRPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("10", secondRPath.withMapElementValue(Location(2, 16)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     secondItemPath,
                                 ),
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", thirdXPath) to YamlScalar("1", thirdXPath.withMapElementValue(Location(1, 16))),
-                                        YamlScalar("y", thirdYPath) to YamlScalar("2", thirdYPath.withMapElementValue(Location(1, 22))),
-                                        YamlScalar("r", thirdRPath) to YamlScalar("10", thirdRPath.withMapElementValue(Location(2, 16))),
-                                        YamlScalar("label", labelPath) to YamlScalar("center/big", labelPath.withMapElementValue(Location(5, 10))),
+                                        YamlScalar("x", thirdXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("1", thirdXPath.withMapElementValue(Location(1, 16)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", thirdYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", thirdYPath.withMapElementValue(Location(1, 22)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("r", thirdRPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("10", thirdRPath.withMapElementValue(Location(2, 16)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("label", labelPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("center/big", labelPath.withMapElementValue(Location(5, 10)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     thirdItemPath,
                                 ),
@@ -1406,29 +1475,29 @@ class YamlNodeReaderTest : DescribeSpec({
                             listOf(
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", firstXPath) to YamlScalar("0", firstXPath.withMapElementValue(Location(1, 14))),
-                                        YamlScalar("y", firstYPath) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 20))),
+                                        YamlScalar("x", firstXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("0", firstXPath.withMapElementValue(Location(1, 14)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", firstYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", firstYPath.withMapElementValue(Location(1, 20)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     firstItemPath,
                                 ),
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("r", secondRPath) to YamlScalar("10", secondRPath.withMapElementValue(Location(2, 13))),
+                                        YamlScalar("r", secondRPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("10", secondRPath.withMapElementValue(Location(2, 13)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     secondItemPath,
                                 ),
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("r", thirdRPath) to YamlScalar("1", thirdRPath.withMapElementValue(Location(3, 15))),
+                                        YamlScalar("r", thirdRPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("1", thirdRPath.withMapElementValue(Location(3, 15)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     thirdItemPath,
                                 ),
                                 YamlMap(
                                     mapOf(
-                                        YamlScalar("x", fourthXPath) to YamlScalar("1", fourthXPath.withMapElementValue(Location(6, 6))),
-                                        YamlScalar("y", fourthYPath) to YamlScalar("2", fourthYPath.withMapElementValue(Location(1, 20))),
-                                        YamlScalar("r", fourthRPath) to YamlScalar("10", fourthRPath.withMapElementValue(Location(2, 13))),
-                                        YamlScalar("label", labelPath) to YamlScalar("center/big", labelPath.withMapElementValue(Location(7, 10))),
+                                        YamlScalar("x", fourthXPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("1", fourthXPath.withMapElementValue(Location(6, 6)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("y", fourthYPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("2", fourthYPath.withMapElementValue(Location(1, 20)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("r", fourthRPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("10", fourthRPath.withMapElementValue(Location(2, 13)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("label", labelPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("center/big", labelPath.withMapElementValue(Location(7, 10)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     fourthItemPath,
                                 ),
@@ -1558,10 +1627,10 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("foo", fooKeyPath) to YamlMap(
+                                YamlScalar("foo", fooKeyPath, YamlNodeScalarStyle.PLAIN) to YamlMap(
                                     mapOf(
-                                        YamlScalar("bar", barKeyPath) to YamlScalar("value", barKeyPath.withMapElementValue(Location(4, 10))),
-                                        YamlScalar("baz", bazKeyPath) to YamlScalar("extension-value", bazValuePath),
+                                        YamlScalar("bar", barKeyPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("value", barKeyPath.withMapElementValue(Location(4, 10)), YamlNodeScalarStyle.PLAIN),
+                                        YamlScalar("baz", bazKeyPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("extension-value", bazValuePath, YamlNodeScalarStyle.PLAIN),
                                     ),
                                     fooValuePath,
                                 ),
@@ -1590,9 +1659,9 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar("foo", fooKeyPath) to YamlMap(
+                                YamlScalar("foo", fooKeyPath, YamlNodeScalarStyle.PLAIN) to YamlMap(
                                     mapOf(
-                                        YamlScalar(".bar", barKeyPath) to YamlScalar("value", barKeyPath.withMapElementValue(Location(2, 11))),
+                                        YamlScalar(".bar", barKeyPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("value", barKeyPath.withMapElementValue(Location(2, 11)), YamlNodeScalarStyle.PLAIN),
                                     ),
                                     fooValuePath,
                                 ),
@@ -1628,7 +1697,7 @@ class YamlNodeReaderTest : DescribeSpec({
                     result shouldBe
                         YamlMap(
                             mapOf(
-                                YamlScalar(".some-key", keyPath) to YamlScalar("some-value", valuePath),
+                                YamlScalar(".some-key", keyPath, YamlNodeScalarStyle.PLAIN) to YamlScalar("some-value", valuePath, YamlNodeScalarStyle.PLAIN),
                             ),
                             YamlPath.root,
                         )
